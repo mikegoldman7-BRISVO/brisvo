@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import "./App.css";
 import { supabase } from "./lib/supabase";
+import { getResizedImageUrl } from "./lib/media";
 import Dashboard from "./Dashboard.jsx";
 
 // ── SUPABASE CONFIG ────────────────────────────────────────────
@@ -300,7 +301,7 @@ function formatDemoDuration(value) {
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-function normaliseArtistSummary(artist = {}, demoCount = 0) {
+function normaliseArtistSummary(artist = {}, demoCount = 0, previewDemo = null) {
   return {
     id: artist.id,
     name: artist.name || "",
@@ -309,6 +310,9 @@ function normaliseArtistSummary(artist = {}, demoCount = 0) {
     categories: Array.isArray(artist.categories) ? artist.categories : [],
     gender: artist.gender || "",
     demo_count: Math.max(0, Number(demoCount) || 0),
+    preview_demo: previewDemo && previewDemo.file_url
+      ? { file_url: previewDemo.file_url, name: previewDemo.name || "Demo" }
+      : null,
   };
 }
 
@@ -342,12 +346,12 @@ async function fetchPublishedArtistSummaries() {
 
   const summaries = Array.isArray(artistRows) ? artistRows : [];
   const artistIds = summaries.map(artist => artist.id).filter(Boolean);
-  const demoCountByArtist = new Map();
+  const demosByArtist = new Map();
 
   if (artistIds.length > 0) {
     const { data: demoRows, error: demoError } = await supabase
       .from("demos")
-      .select("artist_id")
+      .select("id, artist_id, name, file_url, sort_order")
       .in("artist_id", artistIds);
 
     if (demoError) {
@@ -355,12 +359,16 @@ async function fetchPublishedArtistSummaries() {
     }
 
     for (const demo of demoRows || []) {
-      const nextArtistId = demo.artist_id;
-      demoCountByArtist.set(nextArtistId, (demoCountByArtist.get(nextArtistId) || 0) + 1);
+      const list = demosByArtist.get(demo.artist_id) || [];
+      list.push(demo);
+      demosByArtist.set(demo.artist_id, list);
     }
   }
 
-  return summaries.map(artist => normaliseArtistSummary(artist, demoCountByArtist.get(artist.id)));
+  return summaries.map(artist => {
+    const demos = sortDemos(demosByArtist.get(artist.id) || []);
+    return normaliseArtistSummary(artist, demos.length, demos[0] || null);
+  });
 }
 
 async function fetchPublishedArtistDetail(artistId, fallback = {}) {
@@ -939,7 +947,11 @@ function DemoRow({ demo, colour, activeId, onActivate }) {
         <button onClick={e=>{e.stopPropagation();toggle();}}
           style={{width:36,height:36,borderRadius:"50%",background:playing||isLoading?colour:"#f0f0f0",border:"none",cursor:isLoading?"progress":"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:playing||isLoading?"#fff":"#444",flexShrink:0,transition:"all .2s",fontWeight:700}}
           aria-label={isLoading ? `Loading ${demo.name}` : playing ? `Pause ${demo.name}` : `Play ${demo.name}`}>
-          {isLoading?"...":playing?"||":">"}
+          {isLoading?"…":playing?(
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>
+          ):(
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>
+          )}
         </button>
         <div style={{flex:1}}>
           <div style={{fontSize:13,fontWeight:700,color:"#111"}}>{demo.name}</div>
@@ -960,34 +972,71 @@ function DemoRow({ demo, colour, activeId, onActivate }) {
 }
 
 // ── TALENT CARD ────────────────────────────────────────────────
-function TalentCard({ talent, onClick }) {
-  const [imgErr, setImgErr] = useState(false);
+// Image that asks for a resized copy first, then the original upload,
+// then falls back to the initials avatar if neither loads.
+function ArtistPhoto({ url, width, alt, className, eager = false, fallback }) {
+  const resized = getResizedImageUrl(url, width);
+  const [src, setSrc] = useState(resized || url);
+  const [failed, setFailed] = useState(!url);
+
+  useEffect(() => {
+    setSrc(getResizedImageUrl(url, width) || url);
+    setFailed(!url);
+  }, [url, width]);
+
+  if (failed) return fallback;
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      fetchPriority={eager ? "high" : "auto"}
+      style={{objectPosition:"top center"}}
+      onError={() => {
+        if (src !== url) setSrc(url);
+        else setFailed(true);
+      }}
+    />
+  );
+}
+
+function TalentCard({ talent, onClick, eager = false, previewState = "idle", onPreview }) {
   const colour = talent.brand_color || "#FF3D57";
   const demoCount = Math.max(0, Number(talent.demo_count) || 0);
+  const hasPreview = Boolean(talent.preview_demo?.file_url) && typeof onPreview === "function";
+  const isPlaying = previewState === "playing";
+  const isLoading = previewState === "loading";
   return (
+    <div className="talent-card-wrap" style={{ "--talent-color": colour }}>
     <button
       type="button"
       className="talent-card"
       onClick={onClick}
       style={{ "--talent-color": colour, "--talent-shadow": `${colour}55` }}
+      aria-label={`Open ${talent.name}'s profile`}
     >
       <div className="talent-card__media">
-        {imgErr?<Avatar name={talent.name} colour={colour} size={200}/>:
-          <img src={talent.photo_url} alt={talent.name} onError={()=>setImgErr(true)}
-            className="talent-card__image"
-            style={{objectPosition:"top center"}}
-          />
-        }
+        <ArtistPhoto
+          url={talent.photo_url}
+          width={480}
+          alt={talent.name}
+          className="talent-card__image"
+          eager={eager}
+          fallback={<Avatar name={talent.name} colour={colour} size={200}/>}
+        />
       </div>
-      {!imgErr&&<div className="talent-card__tint"/>}
+      <div className="talent-card__tint"/>
       <div className="talent-card__gradient"/>
       <div className="talent-card__accent"/>
       {demoCount>0&&(
         <div className="talent-card__badge">
-          {demoCount}🎙
+          {demoCount} demo{demoCount>1?"s":""}
         </div>
       )}
-      <div className="talent-card__meta">
+      <div className={`talent-card__meta${hasPreview ? " talent-card__meta--with-play" : ""}`}>
         <div className="talent-card__name">{talent.name}</div>
         <div className="talent-card__tags">
           {(talent.categories||[]).slice(0,2).map(c=>(
@@ -996,6 +1045,24 @@ function TalentCard({ talent, onClick }) {
         </div>
       </div>
     </button>
+    {hasPreview&&(
+      <button
+        type="button"
+        className={`talent-card__play${isPlaying ? " is-playing" : ""}${isLoading ? " is-loading" : ""}`}
+        onClick={() => onPreview(talent)}
+        aria-label={isPlaying || isLoading ? `Stop ${talent.name}'s demo` : `Play ${talent.name}'s demo`}
+        aria-pressed={isPlaying}
+      >
+        {isLoading ? (
+          <span className="talent-card__play-spinner" aria-hidden="true"/>
+        ) : isPlaying ? (
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>
+        )}
+      </button>
+    )}
+    </div>
   );
 }
 
@@ -1197,7 +1264,6 @@ function ShareButton({ talent, colour }) {
 // ── TALENT MODAL ──────────────────────────────────────────────
 function TalentModal({ talent, onClose, detailLoading = false, detailError = "" }) {
   const [activeDemo, setActiveDemo] = useState(null);
-  const [imgErr, setImgErr] = useState(false);
   const [enqForm, setEnqForm] = useState({name:"",email:"",company:"",project_type:"",message:""});
   const [enqSent, setEnqSent] = useState(false);
   const [enqLoading, setEnqLoading] = useState(false);
@@ -1238,12 +1304,14 @@ function TalentModal({ talent, onClose, detailLoading = false, detailError = "" 
         <button type="button" className="modal-close" onClick={onClose} style={{borderColor: colour}}>✕</button>
         <div className="modal-header">
           <div className="modal-media">
-            {imgErr?<div className="modal-media__fallback"><Avatar name={talent.name} colour={colour} size={240}/></div>:
-              <img src={talent.photo_url} alt={talent.name} onError={()=>setImgErr(true)}
-                className="modal-media__image"
-                style={{objectPosition:"top center"}}
-              />
-            }
+            <ArtistPhoto
+              url={talent.photo_url}
+              width={720}
+              alt={talent.name}
+              className="modal-media__image"
+              eager
+              fallback={<div className="modal-media__fallback"><Avatar name={talent.name} colour={colour} size={240}/></div>}
+            />
             <div className="modal-media__accent"/>
           </div>
           <div className="modal-hero" style={{background:`linear-gradient(135deg,${colour}ee,${colour}aa)`}}>
@@ -1263,12 +1331,6 @@ function TalentModal({ talent, onClose, detailLoading = false, detailError = "" 
           </div>
         </div>
         <div className="modal-body">
-          {talent.bio&&(
-            <div className="modal-section">
-              <div className="section-label" style={{color: colour}}>About</div>
-              <p className="modal-copy">{talent.bio}</p>
-            </div>
-          )}
           {showDemoSection&&(
             <div className="modal-section">
               <div className="section-label" style={{color: colour}}>Demo Reels</div>
@@ -1286,6 +1348,12 @@ function TalentModal({ talent, onClose, detailLoading = false, detailError = "" 
               ):(
                 <p className="modal-copy">No MP3 demo reels were found for this artist yet.</p>
               )}
+            </div>
+          )}
+          {talent.bio&&(
+            <div className="modal-section">
+              <div className="section-label" style={{color: colour}}>About</div>
+              <p className="modal-copy">{talent.bio}</p>
             </div>
           )}
           <div className="modal-form-section">
@@ -1416,6 +1484,10 @@ function NewsletterSection() {
 export default function App() {
   const [artists, setArtists] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [preview, setPreview] = useState({ id: null, state: "idle" });
+  const previewAudioRef = useRef(null);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
@@ -1442,7 +1514,54 @@ export default function App() {
     setSelectedDetailError("");
   };
 
+  // Card demo preview: one shared audio element, so only one card plays at a time.
+  const stopPreview = () => {
+    const audio = previewAudioRef.current;
+    if (audio) {
+      audio.onplaying = audio.onwaiting = audio.onended = audio.onerror = null;
+      audio.pause();
+    }
+    setPreview({ id: null, state: "idle" });
+  };
+
+  const handlePreview = talent => {
+    const fileUrl = talent?.preview_demo?.file_url;
+    if (!fileUrl) return;
+
+    if (preview.id === talent.id) {
+      stopPreview();
+      return;
+    }
+
+    let audio = previewAudioRef.current;
+    if (!audio) {
+      audio = new Audio();
+      audio.preload = "none";
+      previewAudioRef.current = audio;
+    }
+
+    audio.pause();
+    const update = state => setPreview(current => (current.id === talent.id ? { id: talent.id, state } : current));
+    const reset = () => setPreview(current => (current.id === talent.id ? { id: null, state: "idle" } : current));
+    audio.onplaying = () => update("playing");
+    audio.onwaiting = () => update("loading");
+    audio.onended = reset;
+    audio.onerror = reset;
+    audio.src = fileUrl;
+    setPreview({ id: talent.id, state: "loading" });
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(reset);
+    }
+  };
+
+  useEffect(() => () => {
+    previewAudioRef.current?.pause();
+  }, []);
+
   const handleArtistSelect = artist => {
+    stopPreview();
     const cachedDetail = artistDetailCacheRef.current.get(artist.id);
 
     syncArtistParamInLocation(artist);
@@ -1654,6 +1773,8 @@ export default function App() {
     let cancelled = false;
 
     const initArtists = async () => {
+      setLoading(true);
+      setLoadError(false);
       try {
         const data = await fetchPublishedArtistSummaries();
         if (!cancelled) {
@@ -1662,7 +1783,10 @@ export default function App() {
           if (sharedArtist) handleArtistSelect(sharedArtist);
         }
       } catch(e) {
-        if (!cancelled) console.error("Failed to load artists:", e);
+        if (!cancelled) {
+          console.error("Failed to load artists:", e);
+          setLoadError(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -1673,7 +1797,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
   // Artist fetch: load the profile row that belongs to the logged-in artist.
   useEffect(() => {
     let cancelled = false;
@@ -1844,14 +1968,6 @@ export default function App() {
     );
   }
 
-  if (loading && view==="home") return (
-    <div className="loading-screen">
-      <div className="brand-mark brand-mark--large">Bris<span style={{color:accent}}>VO</span></div>
-      <div className="loading-screen__label">Loading talent…</div>
-      <div className="loading-screen__spinner" style={{borderTopColor: accent}}/>
-    </div>
-  );
-
   if (view==="login") {
     return (
       <ArtistLoginView
@@ -1915,7 +2031,7 @@ export default function App() {
                   boxShadow: artists.length>0?"0 0 6px #00C48C":"0 0 6px #FFB400",
                 }}
               />
-              <span className="site-nav__status-text">{artists.length>0?`${artists.length} artists live`:"DB empty"}</span>
+              <span className="site-nav__status-text">{loading?"Loading artists":artists.length>0?`${artists.length} artists live`:"Artists coming soon"}</span>
             </div>
             <button
               type="button"
@@ -1963,7 +2079,7 @@ export default function App() {
                     boxShadow: artists.length>0?"0 0 6px #00C48C":"0 0 6px #FFB400",
                   }}
                 />
-                <span className="site-nav__status-text">{artists.length>0?`${artists.length} artists live`:"DB empty"}</span>
+                <span className="site-nav__status-text">{loading?"Loading artists":artists.length>0?`${artists.length} artists live`:"Artists coming soon"}</span>
               </div>
               <button
                 type="button"
@@ -2019,7 +2135,19 @@ export default function App() {
 
       <section id="artists" className="artist-grid-section anchor-target">
         <div className="content-shell content-shell--wide">
-          {artists.length===0?(
+          {loading?(
+            <div className="talent-grid" aria-busy="true" aria-label="Loading artists">
+              {Array.from({ length: 12 }, (_, index) => (
+                <div key={index} className="talent-card talent-card--skeleton" aria-hidden="true"/>
+              ))}
+            </div>
+          ):loadError?(
+            <div className="empty-state">
+              <div className="empty-state__title">We couldn't load the artists just now</div>
+              <div className="empty-state__text">Check your connection and try again.</div>
+              <button type="button" className="empty-state__retry" onClick={()=>setReloadKey(key=>key+1)}>Try again</button>
+            </div>
+          ):artists.length===0?(
             <div className="empty-state">
               <div className="empty-state__icon">🎙</div>
               <div className="empty-state__title">No artists yet</div>
@@ -2027,12 +2155,19 @@ export default function App() {
             </div>
           ):(
             <div className="talent-grid">
-              {filtered.map(t=>(
-                <TalentCard key={t.id} talent={t} onClick={()=>handleArtistSelect(t)}/>
+              {filtered.map((t, index)=>(
+                <TalentCard
+                  key={t.id}
+                  talent={t}
+                  eager={index < 6}
+                  onClick={()=>handleArtistSelect(t)}
+                  previewState={preview.id===t.id ? preview.state : "idle"}
+                  onPreview={handlePreview}
+                />
               ))}
             </div>
           )}
-          {filtered.length===0&&artists.length>0&&(
+          {!loading&&filtered.length===0&&artists.length>0&&(
             <div className="empty-state empty-state--compact">No artists found.</div>
           )}
         </div>

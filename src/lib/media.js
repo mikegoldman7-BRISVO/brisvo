@@ -144,6 +144,20 @@ export function getPublicUrl(bucket, path) {
   return data.publicUrl;
 }
 
+// Turns a Supabase public image URL into a resized one, so the grid and
+// profile load a photo sized for the screen instead of the full upload.
+// Any other URL comes back unchanged.
+export function getResizedImageUrl(url, width, quality = 70) {
+  if (!url || typeof url !== "string") return url;
+  const marker = "/storage/v1/object/public/";
+  const index = url.indexOf(marker);
+  if (index === -1) return url;
+  const base = url.slice(0, index);
+  const rest = url.slice(index + marker.length);
+  const separator = rest.includes("?") ? "&" : "?";
+  return `${base}/storage/v1/render/image/public/${rest}${separator}width=${width}&quality=${quality}`;
+}
+
 export async function listBucketFolder(bucket, folder) {
   const { data, error } = await supabase.storage.from(bucket).list(folder, {
     limit: 100,

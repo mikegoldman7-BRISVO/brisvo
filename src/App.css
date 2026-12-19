@@ -1646,3 +1646,163 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+/* ── Card demo preview ─────────────────────────────────────── */
+.talent-card-wrap {
+  position: relative;
+}
+
+.talent-card__meta--with-play {
+  padding-right: 58px;
+}
+
+.talent-card__play {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--talent-color, #ff3d57);
+  color: #000;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.talent-card__play svg {
+  margin-left: 2px;
+}
+
+.talent-card__play.is-playing svg {
+  margin-left: 0;
+}
+
+.talent-card__play.is-playing,
+.talent-card__play.is-loading {
+  background: #fff;
+  color: #000;
+}
+
+.talent-card__play:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.talent-card__play-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(0, 0, 0, 0.15);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@media (hover: hover) {
+  .talent-card__play:hover {
+    transform: scale(1.08);
+  }
+
+  .talent-card-wrap:hover .talent-card {
+    transform: translateY(-5px) scale(1.02);
+    box-shadow: 0 20px 48px var(--talent-shadow, rgba(255, 61, 87, 0.33));
+    border-color: var(--talent-color);
+  }
+
+  .talent-card-wrap:hover .talent-card__image {
+    filter: none;
+  }
+
+  .talent-card-wrap:hover .talent-card__tint {
+    opacity: 0.25;
+  }
+
+  .talent-card-wrap:hover .talent-card--skeleton {
+    transform: none;
+  }
+
+  .talent-card-wrap:hover .talent-card__play {
+    transform: translateY(-5px) scale(1.02);
+  }
+
+  .talent-card-wrap:hover .talent-card__play:hover {
+    transform: translateY(-5px) scale(1.1);
+  }
+}
+
+/* ── Loading placeholders and retry ────────────────────────── */
+.talent-card--skeleton {
+  cursor: default;
+  background: linear-gradient(110deg, #161616 8%, #222 18%, #161616 33%);
+  background-size: 200% 100%;
+  animation: talent-skeleton 1.4s linear infinite;
+  box-shadow: none;
+}
+
+@keyframes talent-skeleton {
+  to {
+    background-position-x: -200%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talent-card--skeleton {
+    animation: none;
+  }
+}
+
+.empty-state__retry {
+  margin-top: 16px;
+  padding: 10px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* ── Profile photo on tablets and phones: keep demos close to the top ── */
+@media (max-width: 1024px) {
+  .modal-media {
+    height: 280px;
+    min-height: 0;
+  }
+
+  .modal-media__fallback,
+  .modal-media__image {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .modal-media {
+    height: 200px;
+  }
+
+  .modal-hero {
+    padding: 18px 18px 20px;
+  }
+
+  .modal-title {
+    font-size: 26px;
+  }
+}
+
+@media (hover: hover) {
+  .talent-card--skeleton:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: transparent;
+  }
+}
