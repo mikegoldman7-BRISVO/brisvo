@@ -1634,7 +1634,11 @@ export default function App() {
       return;
     }
 
-    const summaryProfile = normaliseArtistSummary(nextProfile, nextProfile.demos?.length);
+    const summaryProfile = normaliseArtistSummary(
+      nextProfile,
+      nextProfile.demos?.length,
+      Array.isArray(nextProfile.demos) ? sortDemos(nextProfile.demos)[0] || null : null,
+    );
     const normalisedProfile = normaliseArtistDetail(nextProfile, summaryProfile);
 
     setArtistProfile(normalisedProfile);
@@ -1879,7 +1883,7 @@ export default function App() {
             artist.id === detail.id
               ? {
                   ...artist,
-                  ...normaliseArtistSummary(detail, detail.demo_count),
+                  ...normaliseArtistSummary(detail, detail.demo_count, detail.demos?.[0] || artist.preview_demo),
                 }
               : artist,
           ),
@@ -1933,6 +1937,13 @@ export default function App() {
     const ms = !search || t.name.toLowerCase().includes(search.toLowerCase());
     return mc && ms;
   });
+
+  // Stop a card demo once its card is no longer on screen: filtered out,
+  // or the visitor has moved to another view such as Artist Login.
+  const previewVisible = view === "home" && !session && filtered.some(t => t.id === preview.id);
+  useEffect(() => {
+    if (preview.id !== null && !previewVisible) stopPreview();
+  }, [preview.id, previewVisible]);
   const scrollToSection = id => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
