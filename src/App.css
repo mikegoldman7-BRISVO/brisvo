@@ -1771,15 +1771,25 @@
   cursor: pointer;
 }
 
-/* ── Profile photo on tablets and phones: keep demos close to the top ── */
+/* ── Profile photo on tablets and phones: a portrait beside the name, so
+   the whole face shows and the demos stay close to the top ── */
 @media (max-width: 1024px) {
+  .modal-header {
+    flex-direction: row;
+    min-height: 0;
+  }
+
   .modal-media {
-    height: 280px;
+    width: 38%;
+    max-width: 260px;
+    height: auto;
     min-height: 0;
   }
 
   .modal-media__fallback,
   .modal-media__image {
+    position: absolute;
+    inset: 0;
     height: 100%;
     min-height: 0;
   }
@@ -1787,7 +1797,7 @@
 
 @media (max-width: 560px) {
   .modal-media {
-    height: 200px;
+    width: 36%;
   }
 
   .modal-hero {
@@ -1795,7 +1805,7 @@
   }
 
   .modal-title {
-    font-size: 26px;
+    font-size: 23px;
   }
 }
 
